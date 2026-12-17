@@ -3,6 +3,7 @@ package com.github.gekomad.scalacompress
 import java.io.{BufferedInputStream, ByteArrayOutputStream, InputStream, _}
 import java.nio.file.{Files, Paths}
 import java.util
+import java.util.jar.JarFile
 import java.util.zip.{GZIPInputStream, GZIPOutputStream, ZipEntry, ZipFile}
 
 import com.github.gekomad.scalacompress.Compressors.StreamableCompressor.{
@@ -25,7 +26,7 @@ import org.apache.commons.compress.archivers.tar.{TarArchiveEntry, TarArchiveInp
 import org.apache.commons.compress.archivers.{ArchiveEntry, ArchiveInputStream, ArchiveOutputStream}
 import org.apache.commons.compress.compressors.bzip2.{BZip2CompressorInputStream, BZip2CompressorOutputStream}
 import org.apache.commons.compress.compressors.deflate.{DeflateCompressorInputStream, DeflateCompressorOutputStream}
-import org.apache.commons.compress.compressors.{CompressorInputStream, CompressorOutputStream, CompressorStreamFactory}
+import org.apache.commons.compress.compressors.{CompressorInputStream, CompressorStreamFactory}
 import org.apache.commons.compress.compressors.gzip.{GzipCompressorInputStream, GzipCompressorOutputStream}
 import org.apache.commons.compress.compressors.lz4.{FramedLZ4CompressorInputStream, FramedLZ4CompressorOutputStream}
 import org.apache.commons.compress.compressors.lzma.{LZMACompressorInputStream, LZMACompressorOutputStream}
@@ -36,6 +37,7 @@ import org.apache.commons.compress.compressors.snappy.{
 }
 import org.apache.commons.compress.compressors.xz.{XZCompressorInputStream, XZCompressorOutputStream}
 import org.apache.commons.compress.compressors.zstandard.{ZstdCompressorInputStream, ZstdCompressorOutputStream}
+import org.apache.commons.compress.java.util.jar.Pack200
 import org.apache.commons.compress.utils.IOUtils
 import scala.util.{Failure, Success, Try}
 
@@ -221,8 +223,8 @@ object Compressors {
         .flatMap(filesOut => DecompressionStats(sevenZipMethod.name, src, filesOut, System.currentTimeMillis() - start))
     }.flatten
 
-  private def decompress3(name: String, src: String, dest: String, entries: Option[List[String]])(
-    f: String => ArchiveInputStream
+  private def decompress3[E <: ArchiveEntry](name: String, src: String, dest: String, entries: Option[List[String]])(
+    f: String => ArchiveInputStream[E]
   ): Try[DecompressionStats] = {
     val start = System.currentTimeMillis()
     for {
@@ -302,7 +304,7 @@ object Compressors {
     * @return
     */
   def compressStream(compressorName: StreamableCompressor, in: InputStream, out: OutputStream): Try[Unit] = Try {
-    val zStream: CompressorOutputStream = compressorName match {
+    val zStream: OutputStream = compressorName match {
       case DEFLATE   => new DeflateCompressorOutputStream(out)
       case BZ2       => new BZip2CompressorOutputStream(out)
       case GZ        => new GzipCompressorOutputStream(out)
@@ -475,7 +477,10 @@ object Compressors {
     * @return Statistics on compression procedure
     */
   def pack200Compress(src: String, dest: String): Try[CompressionStats] =
-    compress2(src, dest, parckMethod)
+    compressToFile(src, dest, parckMethod) { (file, out) =>
+      // JarFile provides the entry sizes Pack200 needs, including for entries with ZIP data descriptors.
+      autoClose(new JarFile(file))(jar => Pack200.newPacker().pack(jar, out))
+    }
 
   /**
     *
@@ -547,23 +552,28 @@ object Compressors {
     }.flatMap(_ => DecompressionStats(method.name, src, List(fileOut), System.currentTimeMillis() - start))
   }
 
-  private[scalacompress] def compress2(src: String, dest: String, method: CompressionMethod): Try[CompressionStats] = {
+  private[scalacompress] def compress2(src: String, dest: String, method: CompressionMethod): Try[CompressionStats] =
+    compressToFile(src, dest, method) { (file, out) =>
+      autoClose(new CompressorStreamFactory().createCompressorOutputStream(method.factory.get, out)) { cos =>
+        autoClose(Files.newInputStream(file.toPath))(in => IOUtils.copy(in, cos))
+      }
+    }
+
+  private def compressToFile(src: String, dest: String, method: CompressionMethod)(
+    compressor: (File, OutputStream) => Unit
+  ): Try[CompressionStats] = {
     val start = System.currentTimeMillis()
     checkSrcPath(List(src), dest) {
-      val zFile = s"$dest$SEP${new File(src).getName}${method.ext}"
-      autoClose(Files.newOutputStream(new File(zFile).toPath)) { out =>
-        autoClose(new CompressorStreamFactory().createCompressorOutputStream(method.factory.get, out)) { cos =>
-          val in: InputStream = Files.newInputStream(new File(src).toPath)
-          IOUtils.copy(in, cos)
-          zFile
-        }
-      }
+      val file  = new File(src)
+      val zFile = s"$dest$SEP${file.getName}${method.ext}"
+      autoClose(Files.newOutputStream(Paths.get(zFile)))(out => compressor(file, out))
+      zFile
     }.flatMap(zFile => CompressionStats(method.name, List(src), zFile, System.currentTimeMillis() - start))
   }
 
-  private[scalacompress] def compress3(name: String, src: List[(File, Int)], outDir: String)(
-    ar: OutputStream => ArchiveOutputStream
-  )(entryf: (File, String) => ArchiveEntry): Try[CompressionStats] = {
+  private[scalacompress] def compress3[E <: ArchiveEntry](name: String, src: List[(File, Int)], outDir: String)(
+    ar: OutputStream => ArchiveOutputStream[E]
+  )(entryf: (File, String) => E): Try[CompressionStats] = {
     val start = System.currentTimeMillis()
     Try {
       val ll = src.map(d => (d._1, d._1.getAbsolutePath.substring(d._2 + 1)))
@@ -632,7 +642,7 @@ object Compressors {
     */
   import StreamableCompressor._
   case class StreamCompress(compressorName: StreamableCompressor, out: OutputStream) {
-    private val zStream: CompressorOutputStream = compressorName match {
+    private val zStream: OutputStream = compressorName match {
       case DEFLATE   => new DeflateCompressorOutputStream(out)
       case BZ2       => new BZip2CompressorOutputStream(out)
       case GZ        => new GzipCompressorOutputStream(out)

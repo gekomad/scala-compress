@@ -6,8 +6,7 @@ import java.util
 import java.util.zip.ZipFile
 import com.github.gekomad.scalacompress.Compressors.zipMethod
 import com.github.gekomad.scalacompress.Util._
-import org.apache.commons.compress.archivers.ArchiveStreamFactory
-import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
+import org.apache.commons.compress.archivers.zip.{ZipArchiveEntry, ZipArchiveOutputStream}
 import scala.util.{Failure, Success, Try}
 
 private[scalacompress] object Zip {
@@ -40,9 +39,7 @@ private[scalacompress] object Zip {
         a.flatMap { fileOut =>
           val start = System.currentTimeMillis()
           val b = Try(src.flatMap(z => getListOfFiles(new File(z)).get)).flatMap { ll =>
-            def f(out: OutputStream) =
-              new ArchiveStreamFactory()
-                .createArchiveOutputStream(org.apache.commons.compress.archivers.ArchiveStreamFactory.ZIP, out)
+            def f(out: OutputStream) = new ZipArchiveOutputStream(out)
             def g(f: File, s: String) = new ZipArchiveEntry(f, s)
 
             Compressors.compress3(Compressors.zipMethod.name.toString, ll, fileOut)(f)(g)

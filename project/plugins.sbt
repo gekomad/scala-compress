@@ -1,5 +1,4 @@
-addSbtPlugin("org.xerial.sbt" % "sbt-sonatype" % "3.9.5")
-addSbtPlugin("com.github.sbt" % "sbt-pgp"      % "2.1.2")
-// microsite
-//addSbtPlugin("com.typesafe.sbt" % "sbt-ghpages"    % "0.6.3")
-//addSbtPlugin("com.47deg"        % "sbt-microsites" % "1.2.4")
+addSbtPlugin("ch.epfl.scala"    % "sbt-scalafix" % "0.14.10")
+addSbtPlugin("org.scalameta"    % "sbt-scalafmt" % "2.6.2")
+addSbtPlugin("com.github.sbt"   % "sbt-pgp"      % "2.3.1")
+addSbtPlugin("com.timushev.sbt" % "sbt-updates"  % "0.7.1")

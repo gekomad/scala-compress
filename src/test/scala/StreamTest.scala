@@ -44,10 +44,7 @@ class StreamTest extends AnyFunSuite {
               if (bytesRead != -1) {
                 decompressed.append(new String(buffer, StandardCharsets.UTF_8))
                 readBuffer()
-              } else {
-                println
-                zStream.close()
-              }
+              } else zStream.close()
           }
         }
         readBuffer()

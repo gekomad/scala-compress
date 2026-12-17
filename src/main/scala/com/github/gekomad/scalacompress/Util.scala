@@ -55,8 +55,8 @@ object Util {
   }
 
   @tailrec
-  private[scalacompress] def extractEntries(
-    inStream: ArchiveInputStream,
+  private[scalacompress] def extractEntries[E <: ArchiveEntry](
+    inStream: ArchiveInputStream[E],
     dest: String,
     entries: Option[List[String]], //if none extract all entries
     outFiles: List[String] = Nil
